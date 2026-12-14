@@ -529,7 +529,25 @@ class Openweathermap(CleepModule):
         Return current weather device fields (dashboard / action scripts).
 
         Returns:
-            dict: openweathermap device data
+            dict: openweathermap device data::
+
+                {
+                    uuid (str): device uuid,
+                    type (str): always "openweathermap",
+                    name (str): device display name,
+                    lastupdate (int): unix timestamp of last successful weather refresh (or None),
+                    celsius (float): temperature in °C (or None),
+                    fahrenheit (float): temperature in °F (or None),
+                    humidity (float): relative humidity % (or None),
+                    pressure (float): pressure in hPa (or None),
+                    windspeed (float): wind speed in m/s (or None),
+                    winddirection (str): 16-point compass label (or None),
+                    winddegrees (float): wind direction in degrees (or None),
+                    code (int): OWM weather condition id (or None),
+                    condition (str): human-readable condition (or None),
+                    icon (str): OWM icon URL (or None),
+                }
+
         """
         return self._get_devices()[self.__owm_uuid]
 
@@ -539,6 +557,39 @@ class Openweathermap(CleepModule):
         May be empty if Cleep just restarted or forecast fetch failed.
 
         Returns:
-            list: forecast entries from OWM free Forecast 5 day / 3 hour API
+            list: forecast entries from OWM free Forecast 5 day / 3 hour API::
+
+                [
+                    {
+                        dt (int): forecast unix timestamp,
+                        main (dict): {
+                            temp (float): temperature °C,
+                            humidity (float): humidity %,
+                            pressure (float): pressure hPa,
+                            ...
+                        },
+                        weather (list): [
+                            {
+                                id (int): OWM condition id,
+                                main (str): condition group,
+                                description (str): condition text,
+                                icon (str): icon code (e.g. "01d"),
+                            },
+                            ...
+                        ],
+                        clouds (dict): cloudiness data,
+                        wind (dict): {
+                            speed (float): wind speed m/s,
+                            deg (float): wind direction degrees,
+                        },
+                        visibility (int): visibility meters,
+                        pop (float): probability of precipitation 0..1,
+                        rain (dict): precipitation volume when present,
+                        sys (dict): part-of-day metadata,
+                        dt_txt (str): forecast time as text,
+                    },
+                    ...
+                ]
+
         """
         return self.__forecast
