@@ -5,8 +5,8 @@
  */
 angular
 .module('Cleep')
-.directive('openweathermapWidget', ['$mdDialog', '$q', 'openweathermapService', 'cleepService',
-function($mdDialog, $q, openweathermapService, cleepService) {
+.directive('openweathermapWidget', ['$mdDialog', 'openweathermapService', 'cleepService', 'toastService',
+function($mdDialog, openweathermapService, cleepService, toast) {
 
     var widgetOpenweathermapController = ['$scope', function($scope) {
         var self = this;
@@ -20,6 +20,7 @@ function($mdDialog, $q, openweathermapService, cleepService) {
         self.temperatureData = [];
         self.pressureData = [];
         self.forecastData = [];
+        // Day-oriented weather-icons names (wi-day-* / wi-*).
         self.icons = {
             200: 'storm-showers',
             201: 'storm-showers',
@@ -55,6 +56,7 @@ function($mdDialog, $q, openweathermapService, cleepService) {
             602: 'snow',
             611: 'sleet',
             612: 'sleet',
+            613: 'rain-mix',
             615: 'rain-mix',
             616: 'rain-mix',
             620: 'rain-mix',
@@ -95,7 +97,20 @@ function($mdDialog, $q, openweathermapService, cleepService) {
             961: 'thunderstorm',
             962: 'cloudy-gusts'
         };
-        self.customTimeFormat = []; // var configured when opening dialog
+        // Names that are invalid as wi-night-* — map to real night/neutral classes.
+        self.nightIconOverrides = {
+            sunny: 'night-clear',
+            'day-haze': 'fog',
+            'day-windy': 'strong-wind',
+            hurricane: 'thunderstorm',
+            hot: 'thermometer',
+            'snowflake-cold': 'snow',
+            smoke: 'fog',
+            dust: 'fog',
+            smog: 'fog',
+            hail: 'rain-mix',
+        };
+        self.customTimeFormat = [];
         self.graphOptions = {
             chart: {
                 type: 'stackedAreaChart',
@@ -133,34 +148,22 @@ function($mdDialog, $q, openweathermapService, cleepService) {
 
 
         /**
-         * Return weather-icons icon
+         * Return weather-icons icon class for current device conditions
          */
         self.getIconClass = function() {
-            if( self.icons[self.device.code] ) {
-                if( self.device.icon.endsWith('d.png') ) {
-                    // day icon
-                    return 'wi wi-day-' + self.icons[self.device.code];
-                } else if( self.device.icon.endsWith('n.png') ) {
-                    // night icon
-                    return 'wi wi-day-' + self.icons[self.device.code];
-                } else {
-                    // invariable icon
-                    return 'wi wi-' + self.icons[self.device.code];
-                }
+            var base = self.icons[self.device.code];
+            if( !base ) {
+                return 'wi wi-na';
             }
-
-            return 'wi wi-na';
-        };
-
-        /**
-         * Return weather-icons wind icon
-         */
-        self.getWindClass = function() {
-            if( self.device.winddirection ) {
-                return 'wi wi-wind wi-towards-' + self.device.winddirection.toLowerCase();
+            var icon = self.device.icon || '';
+            if( icon.endsWith('d.png') ) {
+                return 'wi wi-day-' + base;
             }
-
-            return 'wi wi-na';
+            if( icon.endsWith('n.png') ) {
+                var night = self.nightIconOverrides[base] || ('night-' + base);
+                return 'wi wi-' + night;
+            }
+            return 'wi wi-' + base;
         };
 
         /**
@@ -176,25 +179,31 @@ function($mdDialog, $q, openweathermapService, cleepService) {
         self.loadDialogData = function() {
             openweathermapService.getForecast()
                 .then(function(forecast) {
-                    // clear data
                     self.windData.splice(0, self.windData.length);
                     self.temperatureData.splice(0, self.temperatureData.length);
                     self.pressureData.splice(0, self.pressureData.length);
                     self.humidityData.splice(0, self.humidityData.length);
 
-                    // fill data
-                    for( var i=0; i<forecast.data.length; i++ ) {
-                        var ts = forecast.data[i].dt;
-                        self.windData.push([ts, forecast.data[i].wind.speed]);
-                        self.humidityData.push([ts, forecast.data[i].main.humidity]);
-                        self.pressureData.push([ts, forecast.data[i].main.pressure]);
-                        self.temperatureData.push([ts, forecast.data[i].main.temp]);
+                    var rows = (forecast && forecast.data) || [];
+                    for( var i=0; i<rows.length; i++ ) {
+                        var row = rows[i] || {};
+                        var ts = row.dt;
+                        var main = row.main || {};
+                        var wind = row.wind || {};
+                        if( ts == null ) {
+                            continue;
+                        }
+                        self.windData.push([ts, wind.speed != null ? wind.speed : 0]);
+                        self.humidityData.push([ts, main.humidity != null ? main.humidity : 0]);
+                        self.pressureData.push([ts, main.pressure != null ? main.pressure : 0]);
+                        self.temperatureData.push([ts, main.temp != null ? main.temp : 0]);
                     }
 
-                    // set current forecast data (temperature at opening)
                     self.change(null);
-
-                    // disable flag loading
+                    self.loading = false;
+                })
+                .catch(function() {
+                    // RPC already toasts the command error
                     self.loading = false;
                 });
         };
@@ -249,13 +258,15 @@ function($mdDialog, $q, openweathermapService, cleepService) {
          * Open dialog
          */
         self.openDialog = function() {
+            if( !self.hasCharts || typeof d3 === 'undefined' ) {
+                toast.error('Install the charts app to view forecast graphs');
+                return;
+            }
             self.loading = true;
             self.forecastData.splice(0, self.forecastData.length);
 
-            // set custom time format here due to possibly missing d3 library
-            // (charts app not installed)
             self.customTimeFormat = d3.time.format.multi([
-                ["%a %H:%M", function(d) { return d.getMinutes(); }], 
+                ["%a %H:%M", function(d) { return d.getMinutes(); }],
                 ["%a %H:%M", function() { return true; }]
             ]);
 
@@ -267,8 +278,6 @@ function($mdDialog, $q, openweathermapService, cleepService) {
                 clickOutsideToClose: true,
                 onComplete: self.loadDialogData,
                 onRemoving: () => {
-                    // workaround to remove tooltips when dialog is closed: dialog is closed before
-                    // nvd3 has time to remove tooltips elements
                     var tooltips = $("div[id^='nvtooltip']");
                     for( var i=0; i<tooltips.length; i++ ) {
                         tooltips[i].remove();
@@ -291,4 +300,3 @@ function($mdDialog, $q, openweathermapService, cleepService) {
         controllerAs: '$ctrl',
     };
 }]);
-

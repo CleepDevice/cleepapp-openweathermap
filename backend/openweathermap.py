@@ -2,9 +2,10 @@
 # -*- coding: utf-8 -*-
 
 import time
+
 import requests
-from cleep.core import CleepModule
 from cleep.common import CATEGORIES
+from cleep.core import CleepModule
 
 __all__ = ["Openweathermap"]
 
@@ -19,7 +20,7 @@ class Openweathermap(CleepModule):
     """
 
     MODULE_AUTHOR = "Cleep"
-    MODULE_VERSION = "1.3.0"
+    MODULE_VERSION = "2.0.0"
     MODULE_DEPS = []
     MODULE_CATEGORY = CATEGORIES.SERVICE
     MODULE_DESCRIPTION = "Gets weather conditions using OpenWeatherMap service"
@@ -30,7 +31,7 @@ class Openweathermap(CleepModule):
     )
     MODULE_TAGS = ["weather", "forecast"]
     MODULE_URLINFO = "https://github.com/CleepDevice/cleepapp-openweathermap"
-    MODULE_URLHELP = None
+    MODULE_URLHELP = "https://github.com/CleepDevice/cleepapp-openweathermap/wiki"
     MODULE_URLSITE = "https://openweathermap.org/"
     MODULE_URLBUGS = "https://github.com/CleepDevice/cleepapp-openweathermap/issues"
 
@@ -77,6 +78,7 @@ class Openweathermap(CleepModule):
         602: "Heavy snow",
         611: "Sleet",
         612: "Shower sleet",
+        613: "Light rain and snow",
         615: "Light rain and snow",
         616: "Rain and snow",
         620: "Light shower snow",
@@ -117,7 +119,8 @@ class Openweathermap(CleepModule):
         961: "Violent storm",
         962: "Hurricane",
     }
-    OWM_WIND_DIRECTIONS = [
+    # 16-point compass (0° = N); index = round(deg / 22.5) % 16
+    OWM_WIND_DIRECTIONS = (
         "N",
         "NNE",
         "NE",
@@ -134,8 +137,7 @@ class Openweathermap(CleepModule):
         "WNW",
         "NW",
         "NNW",
-        "N",
-    ]
+    )
 
     def __init__(self, bootstrap, debug_enabled):
         """
@@ -152,11 +154,10 @@ class Openweathermap(CleepModule):
         self.weather_task = None
         self.__owm_uuid = None
         self.__forecast = []
+        self.__weather_update_busy = False
 
         # events
-        self.openweathermap_weather_update = self._get_event(
-            "openweathermap.weather.update"
-        )
+        self.openweathermap_weather_update = self._get_event("openweathermap.weather.update")
 
     def _configure(self):
         """
@@ -256,10 +257,11 @@ class Openweathermap(CleepModule):
         status = None
         resp_data = None
         try:
-            self.logger.debug("Request params: %s", params)
+            safe_params = {k: ("***" if k == "appid" else v) for k, v in (params or {}).items()}
+            self.logger.debug("OWM request %s params=%s", url, safe_params)
             resp = requests.get(url, params=params, timeout=30.0)
             resp_data = resp.json()
-            self.logger.debug("Response data: %s", resp_data)
+            self.logger.debug("OWM response status=%s", resp.status_code)
             status = resp.status_code
             if status != 200:
                 self.logger.error("OWM api response [%s]: %s", status, resp_data)
@@ -295,7 +297,7 @@ class Openweathermap(CleepModule):
         position = resp.data
 
         # request api
-        (status, resp) = self._owm_request(
+        status, resp = self._owm_request(
             self.OWM_WEATHER_URL,
             {
                 "appid": apikey,
@@ -314,10 +316,9 @@ class Openweathermap(CleepModule):
             raise Exception(f"Error requesting openweathermap api (status {status})")
         if not isinstance(resp, dict) or "cod" not in resp:
             raise Exception("Invalid OWM api response format. Is API changed?")
-        if resp["cod"] != 200:  # cod is int for weather request
-            raise Exception(
-                resp["message"] if "message" in resp else "Unknown error from api"
-            )
+        # Weather endpoint returns cod as int; some edge proxies stringify it.
+        if int(resp["cod"]) != 200:
+            raise Exception(resp["message"] if "message" in resp else "Unknown error from api")
 
         return resp
 
@@ -329,12 +330,12 @@ class Openweathermap(CleepModule):
             apikey (string): OWM apikey
 
         Returns:
-            list: forecast (see http://openweathermap.org/forecast5 for output format)::
+            list: forecast entries (see https://openweathermap.org/forecast5)::
 
                 [
                     {
-                        maini (dict),
-                        weather (dict),
+                        main (dict),
+                        weather (list),
                         clouds (dict),
                         wind (dict),
                         visibility (int),
@@ -347,7 +348,7 @@ class Openweathermap(CleepModule):
 
         Raises:
             InvalidParameter: if input parameter is invalid
-            CommandError: if command failed
+            Exception: if command failed
         """
         # check parameter
         self._check_parameters([{"name": "apikey", "value": apikey, "type": str}])
@@ -361,7 +362,7 @@ class Openweathermap(CleepModule):
         position = resp.data
 
         # request api
-        (status, resp) = self._owm_request(
+        status, resp = self._owm_request(
             self.OWM_FORECAST_URL,
             {
                 "appid": apikey,
@@ -371,14 +372,14 @@ class Openweathermap(CleepModule):
                 "mode": "json",
             },
         )
-        self.logger.trace("OWM response: %s", resp)
+        self.logger.trace("OWM forecast response: %s", resp)
 
         # handle errors
         if status == 401:
             raise Exception("Invalid OWM api key")
         if status != 200:
             raise Exception(f"Error requesting openweathermap api (status {status})")
-        if "cod" not in resp:
+        if not isinstance(resp, dict) or "cod" not in resp:
             raise Exception("Invalid OWM api response format. Is API changed?")
         if resp["cod"] != "200":  # cod is string for forecast request
             message = resp["message"] if "message" in resp else "Unknown error from api"
@@ -388,59 +389,72 @@ class Openweathermap(CleepModule):
 
         return resp["list"]
 
+    @staticmethod
+    def _wind_direction(degrees):
+        """Map wind degrees to a 16-point compass label."""
+        try:
+            deg = float(degrees) % 360.0
+        except (TypeError, ValueError):
+            return "N"
+        index = int(round(deg / 22.5)) % 16
+        return Openweathermap.OWM_WIND_DIRECTIONS[index]
+
+    def _weather_condition_label(self, wid, fallback=None):
+        """Human-readable condition; unknown OWM ids do not raise."""
+        if wid is None:
+            return fallback or "?"
+        try:
+            code = int(wid)
+        except (TypeError, ValueError):
+            return fallback or "?"
+        return self.OWM_WEATHER_CODES.get(code) or fallback or "?"
+
     def _weather_task(self):
         """
-        Weather task in charge to refresh weather condition every hours
-        Send openweathermap.weather.update event with following data::
-
-            {
-                lastupdate (int): timestamp,
-                icon (string): openweathermap icon,
-                condition (string): openweathermap condition string (english),
-                code (int): openweather condition code,
-                celsius (float): current temperature in celsius,
-                fahrenheit (float): current temperature in fahrenheit,
-                pressure (float): current pressure,
-                humidity (float): current humidity,
-                windspeed (float): current wind speed,
-                winddirection (string): current wind direction,
-                winddegrees (float): current wind degrees
-            }
-
+        Refresh current weather (and best-effort forecast) on the periodic task.
+        Emits openweathermap.weather.update with device weather fields.
         """
+        if self.__weather_update_busy:
+            self.logger.debug("Weather update already running; skip overlapping call")
+            return
+        self.__weather_update_busy = True
         try:
             self.logger.debug("Update weather conditions")
 
-            # get api key
             config = self._get_config()
             if config["apikey"] is None or len(config["apikey"]) == 0:
                 self.logger.debug("No apikey configured")
                 return
 
-            # apikey configured, get weather
             weather = self._get_weather(config["apikey"])
-            self.logger.debug("Weather: %s", weather)
-            self.__forecast = self._get_forecast(config["apikey"])
-            self.logger.debug("Forecast: %s", self.__forecast)
+            self.logger.debug("Weather keys: %s", list(weather.keys()) if isinstance(weather, dict) else type(weather))
 
-            # save current weather conditions
+            # Forecast must not block current conditions / device update.
+            try:
+                self.__forecast = self._get_forecast(config["apikey"])
+                self.logger.debug("Forecast entries: %s", len(self.__forecast) if self.__forecast else 0)
+            except Exception:
+                self.logger.exception("Forecast update failed; keeping previous forecast cache")
+
             device = self._get_devices()[self.__owm_uuid]
             device["lastupdate"] = int(time.time())
             if "weather" in weather and len(weather["weather"]) > 0:
-                icon = weather["weather"][0].get("icon")
+                entry = weather["weather"][0]
+                icon = entry.get("icon")
                 device["icon"] = self.OWM_ICON_URL.format(icon or "unknown")
-                wid = weather["weather"][0].get("id")
-                device["condition"] = self.OWM_WEATHER_CODES[wid] if wid else "?"
-                device["code"] = int(wid) if wid else 0
+                wid = entry.get("id")
+                device["condition"] = self._weather_condition_label(wid, entry.get("description"))
+                try:
+                    device["code"] = int(wid) if wid is not None else 0
+                except (TypeError, ValueError):
+                    device["code"] = 0
             else:
                 device["icon"] = self.OWM_ICON_URL.format("unknown")
                 device["condition"] = "?"
                 device["code"] = 0
             if "main" in weather:
                 device["celsius"] = weather["main"].get("temp", 0.0)
-                device["fahrenheit"] = (
-                    weather["main"].get("temp", 0.0) * 9.0 / 5.0 + 32.0
-                )
+                device["fahrenheit"] = weather["main"].get("temp", 0.0) * 9.0 / 5.0 + 32.0
                 device["pressure"] = weather["main"].get("pressure", 0.0)
                 device["humidity"] = weather["main"].get("humidity", 0.0)
             else:
@@ -451,10 +465,7 @@ class Openweathermap(CleepModule):
             if "wind" in weather:
                 device["windspeed"] = weather["wind"].get("speed", 0.0)
                 device["winddegrees"] = weather["wind"].get("deg", 0)
-                index = int(round((weather["wind"].get("deg", 0) % 360) / 22.5) + 1)
-                device["winddirection"] = self.OWM_WIND_DIRECTIONS[
-                    0 if index >= 17 else index
-                ]
+                device["winddirection"] = self._wind_direction(weather["wind"].get("deg", 0))
             else:
                 device["windspeed"] = 0.0
                 device["winddegrees"] = 0.0
@@ -462,7 +473,6 @@ class Openweathermap(CleepModule):
 
             self._update_device(self.__owm_uuid, device)
 
-            # and emit event
             event_keys = [
                 "icon",
                 "condition",
@@ -483,6 +493,8 @@ class Openweathermap(CleepModule):
 
         except Exception:
             self.logger.exception("Exception during weather task:")
+        finally:
+            self.__weather_update_busy = False
 
     def set_apikey(self, apikey):
         """
@@ -495,69 +507,38 @@ class Openweathermap(CleepModule):
             bool: True if apikey saved successfully
 
         Raises:
-            CommandError: if error occured while using apikey to get current weather
+            Exception: if weather or forecast probe fails with this key
         """
         self._check_parameters([{"name": "apikey", "value": apikey, "type": str}])
 
-        # test apikey (should raise exception if error)
+        # Probe both free-plan endpoints before persisting.
         self._get_weather(apikey)
+        self._get_forecast(apikey)
 
-        # test succeed, update weather right now and restart task
+        # Persist first so a forced refresh reads the new key.
+        saved = self._update_config({"apikey": apikey})
+        if not saved:
+            raise Exception("Unable to save apikey")
+
         self._restart_weather_task()
         self._force_weather_update()
-
-        # save config
-        return self._update_config({"apikey": apikey})
+        return True
 
     def get_weather(self):
         """
-        Return current weather conditions
-        Useful to use it in action script
+        Return current weather device fields (dashboard / action scripts).
 
         Returns:
-            dict: device information::
-
-            {
-                coord (dict),
-                weather (list),
-                base (str),
-                main (dict),
-                visibility (int),
-                wind (dict),
-                rain (dict),
-                clouds (dict),
-                dt (float),
-                sys (dict),
-                timezone (int),
-                id (int),
-                name (str),
-                cod (int),
-            }
-
+            dict: openweathermap device data
         """
         return self._get_devices()[self.__owm_uuid]
 
     def get_forecast(self):
         """
-        Return last forecast information.
-        May be empty if cleep just restarted.
+        Return last cached forecast (3-hour steps, up to 5 days).
+        May be empty if Cleep just restarted or forecast fetch failed.
 
         Returns:
-            list: list of forecast data (every 3 hours)::
-
-                [
-                    {
-                        maini (dict),
-                        weather (dict),
-                        clouds (dict),
-                        wind (dict),
-                        visibility (int),
-                        pop (float),
-                        rain (dict),
-                        sys (dict),
-                    },
-                    ...
-                ]
-
+            list: forecast entries from OWM free Forecast 5 day / 3 hour API
         """
         return self.__forecast

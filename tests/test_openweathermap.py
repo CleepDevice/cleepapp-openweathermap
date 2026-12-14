@@ -1,23 +1,24 @@
-from cleep.libs.tests import session
-import unittest
+import copy
+import json
 import logging
 import os
 import re
-import json
-import copy
+import unittest
+from unittest.mock import Mock, patch
 
-from backend.openweathermap import Openweathermap
+import responses
 from cleep.exception import (
+    CommandError,
     InvalidParameter,
     MissingParameter,
-    CommandError,
     Unauthorized,
 )
-from backend.weathertoidentifiedmessageformatter import WeatherToIdentifiedMessageFormatter
-from backend.openweathermapweatherupdateevent import OpenweathermapWeatherUpdateEvent
+from cleep.libs.tests import session
 from cleep.profiles.identifiedmessageprofile import IdentifiedMessageProfile
-from unittest.mock import Mock, patch
-import responses
+
+from backend.openweathermap import Openweathermap
+from backend.openweathermapweatherupdateevent import OpenweathermapWeatherUpdateEvent
+from backend.weathertoidentifiedmessageformatter import WeatherToIdentifiedMessageFormatter
 
 
 class TestOpenweathermap(unittest.TestCase):
@@ -291,9 +292,7 @@ class TestOpenweathermap(unittest.TestCase):
             "id": 6565,
             "sunrise": 1556513532,
         },
-        "weather": [
-            {"main": "Clear", "id": 800, "icon": "01n", "description": "clear sky"}
-        ],
+        "weather": [{"main": "Clear", "id": 800, "icon": "01n", "description": "clear sky"}],
         "coord": {"lat": 48.12, "lon": -1.69},
         "base": "stations",
         "dt": 1556568424,
@@ -312,7 +311,7 @@ class TestOpenweathermap(unittest.TestCase):
     def setUp(self):
         logging.basicConfig(
             level=logging.FATAL,
-            format=u"%(asctime)s %(name)s:%(lineno)d %(levelname)s : %(message)s",
+            format="%(asctime)s %(name)s:%(lineno)d %(levelname)s : %(message)s",
         )
         self.session = session.TestSession(self)
 
@@ -328,9 +327,7 @@ class TestOpenweathermap(unittest.TestCase):
         self.init(False)
         self.module._get_device_count = Mock(return_value=0)
         self.module._add_device = Mock()
-        self.module.get_module_devices = Mock(
-            return_value={"1234567890": {"type": "dummy"}}
-        )
+        self.module.get_module_devices = Mock(return_value={"1234567890": {"type": "dummy"}})
 
         self.session.start_module(self.module)
 
@@ -356,9 +353,7 @@ class TestOpenweathermap(unittest.TestCase):
         self.init(False)
         self.module._get_device_count = Mock(return_value=1)
         self.module._add_device = Mock()
-        self.module.get_module_devices = Mock(
-            return_value={"1234567890": {"type": "dummy"}}
-        )
+        self.module.get_module_devices = Mock(return_value={"1234567890": {"type": "dummy"}})
 
         self.session.start_module(self.module)
 
@@ -485,9 +480,7 @@ class TestOpenweathermap(unittest.TestCase):
     def test__get_weather(self):
         self.init()
         position = {"latitude": 52.2040, "longitude": 0.1208}
-        self.session.add_mock_command(
-            self.session.make_mock_command("get_position", position)
-        )
+        self.session.add_mock_command(self.session.make_mock_command("get_position", position))
         self.module._owm_request = Mock(return_value=(200, self.WEATHER_SAMPLE))
 
         data = self.module._get_weather("apikey")
@@ -509,9 +502,7 @@ class TestOpenweathermap(unittest.TestCase):
     def test__get_weather_get_position_failed(self):
         self.init()
         position = {"latitude": 52.2040, "longitude": 0.1208}
-        self.session.add_mock_command(
-            self.session.make_mock_command("get_position", position, fail=True)
-        )
+        self.session.add_mock_command(self.session.make_mock_command("get_position", position, fail=True))
         self.module._owm_request = Mock(return_value=(200, self.WEATHER_SAMPLE))
 
         with self.assertRaises(Exception) as cm:
@@ -522,9 +513,7 @@ class TestOpenweathermap(unittest.TestCase):
     def test__get_weather_owm_request_failed(self):
         self.init()
         position = {"latitude": 52.2040, "longitude": 0.1208}
-        self.session.add_mock_command(
-            self.session.make_mock_command("get_position", position)
-        )
+        self.session.add_mock_command(self.session.make_mock_command("get_position", position))
 
         self.module._owm_request = Mock(return_value=(401, None))
         with self.assertRaises(Exception) as cm:
@@ -534,18 +523,14 @@ class TestOpenweathermap(unittest.TestCase):
         self.module._owm_request = Mock(return_value=(203, self.WEATHER_SAMPLE))
         with self.assertRaises(Exception) as cm:
             self.module._get_weather("apikey")
-        self.assertEqual(
-            str(cm.exception), "Error requesting openweathermap api (status 203)"
-        )
+        self.assertEqual(str(cm.exception), "Error requesting openweathermap api (status 203)")
 
         weather_sample = copy.deepcopy(self.WEATHER_SAMPLE)
         del weather_sample["cod"]
         self.module._owm_request = Mock(return_value=(200, weather_sample))
         with self.assertRaises(Exception) as cm:
             self.module._get_weather("apikey")
-        self.assertEqual(
-            str(cm.exception), "Invalid OWM api response format. Is API changed?"
-        )
+        self.assertEqual(str(cm.exception), "Invalid OWM api response format. Is API changed?")
 
         weather_sample = copy.deepcopy(self.WEATHER_SAMPLE)
         weather_sample["cod"] = 400
@@ -554,23 +539,15 @@ class TestOpenweathermap(unittest.TestCase):
             self.module._get_weather("apikey")
         self.assertEqual(str(cm.exception), "Unknown error from api")
 
-    def test__get_weather_invalid_params(self):
-        self.init()
-
-        with self.assertRaises(MissingParameter) as cm:
-            self.module._get_weather(None)
-        self.assertEqual(str(cm.exception), 'Parameter "apikey" is missing')
-
-        with self.assertRaises(InvalidParameter) as cm:
-            self.module._get_weather(True)
-        self.assertEqual(str(cm.exception), 'Parameter "apikey" must be of type "str"')
+        self.module._owm_request = Mock(return_value=(200, None))
+        with self.assertRaises(Exception) as cm:
+            self.module._get_weather("apikey")
+        self.assertEqual(str(cm.exception), "Invalid OWM api response format. Is API changed?")
 
     def test__get_forecast(self):
         self.init()
         position = {"latitude": 52.2040, "longitude": 0.1208}
-        self.session.add_mock_command(
-            self.session.make_mock_command("get_position", position)
-        )
+        self.session.add_mock_command(self.session.make_mock_command("get_position", position))
         self.module._owm_request = Mock(return_value=(200, self.FORECAST_SAMPLE))
 
         data = self.module._get_forecast("apikey")
@@ -592,9 +569,7 @@ class TestOpenweathermap(unittest.TestCase):
     def test__get_forecast_get_position_failed(self):
         self.init()
         position = {"latitude": 52.2040, "longitude": 0.1208}
-        self.session.add_mock_command(
-            self.session.make_mock_command("get_position", position, fail=True)
-        )
+        self.session.add_mock_command(self.session.make_mock_command("get_position", position, fail=True))
         self.module._owm_request = Mock(return_value=(200, self.FORECAST_SAMPLE))
 
         with self.assertRaises(Exception) as cm:
@@ -605,9 +580,7 @@ class TestOpenweathermap(unittest.TestCase):
     def test__get_forecast_owm_request_failed(self):
         self.init()
         position = {"latitude": 52.2040, "longitude": 0.1208}
-        self.session.add_mock_command(
-            self.session.make_mock_command("get_position", position)
-        )
+        self.session.add_mock_command(self.session.make_mock_command("get_position", position))
 
         self.module._owm_request = Mock(return_value=(401, None))
         with self.assertRaises(Exception) as cm:
@@ -617,18 +590,14 @@ class TestOpenweathermap(unittest.TestCase):
         self.module._owm_request = Mock(return_value=(203, self.FORECAST_SAMPLE))
         with self.assertRaises(Exception) as cm:
             self.module._get_forecast("apikey")
-        self.assertEqual(
-            str(cm.exception), "Error requesting openweathermap api (status 203)"
-        )
+        self.assertEqual(str(cm.exception), "Error requesting openweathermap api (status 203)")
 
         forecast_sample = copy.deepcopy(self.FORECAST_SAMPLE)
         del forecast_sample["cod"]
         self.module._owm_request = Mock(return_value=(200, forecast_sample))
         with self.assertRaises(Exception) as cm:
             self.module._get_forecast("apikey")
-        self.assertEqual(
-            str(cm.exception), "Invalid OWM api response format. Is API changed?"
-        )
+        self.assertEqual(str(cm.exception), "Invalid OWM api response format. Is API changed?")
 
         forecast_sample = copy.deepcopy(self.FORECAST_SAMPLE)
         forecast_sample["cod"] = 400
@@ -646,9 +615,7 @@ class TestOpenweathermap(unittest.TestCase):
 
     def test_weather_task(self):
         self.init(False)
-        self.module._get_config = Mock(
-            return_value={"apikey": "apikey", "devices": {"1234567890": {}}}
-        )
+        self.module._get_config = Mock(return_value={"apikey": "apikey", "devices": {"1234567890": {}}})
         self.module._get_weather = Mock(return_value=self.WEATHER_SAMPLE)
         self.module._get_forecast = Mock(return_value=self.FORECAST_SAMPLE["list"])
         self.module._get_devices = Mock(return_value={"1234567890": {}})
@@ -656,10 +623,7 @@ class TestOpenweathermap(unittest.TestCase):
         self.module._Openweathermap__owm_uuid = "1234567890"
 
         self.module._weather_task()
-        logging.debug(
-            "Event params: %s"
-            % self.session.get_last_event_params("openweathermap.weather.update")
-        )
+        logging.debug("Event params: %s" % self.session.get_last_event_params("openweathermap.weather.update"))
 
         self.session.assert_event_called_with(
             "openweathermap.weather.update",
@@ -673,16 +637,14 @@ class TestOpenweathermap(unittest.TestCase):
                 "pressure": 1023,
                 "humidity": 71,
                 "windspeed": 3.1,
-                "winddirection": "NE",
+                "winddirection": "NNE",
                 "winddegrees": 20,
             },
         )
 
     def test_weather_task_no_apikey(self):
         self.init(False)
-        self.module._get_config = Mock(
-            return_value={"apikey": None, "devices": {"1234567890": {}}}
-        )
+        self.module._get_config = Mock(return_value={"apikey": None, "devices": {"1234567890": {}}})
         self.module._get_weather = Mock(return_value=self.WEATHER_SAMPLE)
         self.module._get_forecast = Mock(return_value=self.FORECAST_SAMPLE["list"])
         self.session.start_module(self.module)
@@ -695,9 +657,7 @@ class TestOpenweathermap(unittest.TestCase):
 
     def test_weather_task_no_weather(self):
         self.init(False)
-        self.module._get_config = Mock(
-            return_value={"apikey": "apikey", "devices": {"1234567890": {}}}
-        )
+        self.module._get_config = Mock(return_value={"apikey": "apikey", "devices": {"1234567890": {}}})
         weather_sample = copy.deepcopy(self.WEATHER_SAMPLE)
         del weather_sample["weather"]
         self.module._get_weather = Mock(return_value=weather_sample)
@@ -707,10 +667,7 @@ class TestOpenweathermap(unittest.TestCase):
         self.module._Openweathermap__owm_uuid = "1234567890"
 
         self.module._weather_task()
-        logging.debug(
-            "Event params: %s"
-            % self.session.get_last_event_params("openweathermap.weather.update")
-        )
+        logging.debug("Event params: %s" % self.session.get_last_event_params("openweathermap.weather.update"))
 
         self.session.assert_event_called_with(
             "openweathermap.weather.update",
@@ -724,16 +681,14 @@ class TestOpenweathermap(unittest.TestCase):
                 "pressure": 1023,
                 "humidity": 71,
                 "windspeed": 3.1,
-                "winddirection": "NE",
+                "winddirection": "NNE",
                 "winddegrees": 20,
             },
         )
 
     def test_weather_task_no_main(self):
         self.init(False)
-        self.module._get_config = Mock(
-            return_value={"apikey": "apikey", "devices": {"1234567890": {}}}
-        )
+        self.module._get_config = Mock(return_value={"apikey": "apikey", "devices": {"1234567890": {}}})
         weather_sample = copy.deepcopy(self.WEATHER_SAMPLE)
         del weather_sample["main"]
         self.module._get_weather = Mock(return_value=weather_sample)
@@ -743,10 +698,7 @@ class TestOpenweathermap(unittest.TestCase):
         self.module._Openweathermap__owm_uuid = "1234567890"
 
         self.module._weather_task()
-        logging.debug(
-            "Event params: %s"
-            % self.session.get_last_event_params("openweathermap.weather.update")
-        )
+        logging.debug("Event params: %s" % self.session.get_last_event_params("openweathermap.weather.update"))
 
         self.session.assert_event_called_with(
             "openweathermap.weather.update",
@@ -760,16 +712,14 @@ class TestOpenweathermap(unittest.TestCase):
                 "pressure": 0.0,
                 "humidity": 0.0,
                 "windspeed": 3.1,
-                "winddirection": "NE",
+                "winddirection": "NNE",
                 "winddegrees": 20,
             },
         )
 
     def test_weather_task_no_wind(self):
         self.init(False)
-        self.module._get_config = Mock(
-            return_value={"apikey": "apikey", "devices": {"1234567890": {}}}
-        )
+        self.module._get_config = Mock(return_value={"apikey": "apikey", "devices": {"1234567890": {}}})
         weather_sample = copy.deepcopy(self.WEATHER_SAMPLE)
         del weather_sample["wind"]
         self.module._get_weather = Mock(return_value=weather_sample)
@@ -779,10 +729,7 @@ class TestOpenweathermap(unittest.TestCase):
         self.module._Openweathermap__owm_uuid = "1234567890"
 
         self.module._weather_task()
-        logging.debug(
-            "Event params: %s"
-            % self.session.get_last_event_params("openweathermap.weather.update")
-        )
+        logging.debug("Event params: %s" % self.session.get_last_event_params("openweathermap.weather.update"))
 
         self.session.assert_event_called_with(
             "openweathermap.weather.update",
@@ -815,45 +762,100 @@ class TestOpenweathermap(unittest.TestCase):
     def test_set_apikey_valid(self):
         self.init()
         position = {"latitude": 52.2040, "longitude": 0.1208}
-        self.session.add_mock_command(
-            self.session.make_mock_command("get_position", position)
-        )
-        self.module._get_weather = Mock()
-        self.module._restart_weather_task = Mock()
-        self.module._force_weather_update = Mock()
-        self.module._update_config = Mock()
+        self.session.add_mock_command(self.session.make_mock_command("get_position", position))
+        order = []
+        self.module._get_weather = Mock(side_effect=lambda *_a, **_k: order.append("weather"))
+        self.module._get_forecast = Mock(side_effect=lambda *_a, **_k: order.append("forecast"))
+        self.module._update_config = Mock(side_effect=lambda *_a, **_k: order.append("config") or True)
+        self.module._restart_weather_task = Mock(side_effect=lambda: order.append("restart"))
+        self.module._force_weather_update = Mock(side_effect=lambda: order.append("force"))
 
-        self.module.set_apikey("apikey")
+        self.assertTrue(self.module.set_apikey("apikey"))
 
-        self.module._get_weather.assert_called()
-        self.module._restart_weather_task.assert_called()
-        self.module._force_weather_update.assert_called()
+        self.assertEqual(order, ["weather", "forecast", "config", "restart", "force"])
         self.module._update_config.assert_called_with({"apikey": "apikey"})
+
+    def test_set_apikey_persists_before_force_refresh(self):
+        """Forced refresh must see the new key (regression for empty first install)."""
+        self.init()
+        seen = {}
+
+        def _update_config(data):
+            seen["saved"] = data["apikey"]
+            return True
+
+        def _force():
+            seen["force_key"] = self.module._get_config().get("apikey")
+
+        self.module._get_weather = Mock()
+        self.module._get_forecast = Mock()
+        self.module._update_config = Mock(side_effect=_update_config)
+        self.module._get_config = Mock(side_effect=lambda: {"apikey": seen.get("saved")})
+        self.module._restart_weather_task = Mock()
+        self.module._force_weather_update = Mock(side_effect=_force)
+
+        self.module.set_apikey("new-key")
+
+        self.assertEqual(seen["saved"], "new-key")
+        self.assertEqual(seen["force_key"], "new-key")
 
     def test_set_apikey_check_parameters(self):
         self.init()
         position = {"latitude": 52.2040, "longitude": 0.1208}
-        self.session.add_mock_command(
-            self.session.make_mock_command("get_position", position)
-        )
+        self.session.add_mock_command(self.session.make_mock_command("get_position", position))
         self.module._get_weather = Mock()
 
         with self.assertRaises(InvalidParameter) as cm:
             self.module.set_apikey("")
-        self.assertEqual(
-            str(cm.exception), 'Parameter "apikey" is invalid (specified="")'
-        )
+        self.assertEqual(str(cm.exception), 'Parameter "apikey" is invalid (specified="")')
 
         with self.assertRaises(MissingParameter) as cm:
             self.module.set_apikey(None)
         self.assertEqual(str(cm.exception), 'Parameter "apikey" is missing')
 
+    def test_weather_task_forecast_failure_still_updates_device(self):
+        self.init(False)
+        self.module._get_config = Mock(return_value={"apikey": "apikey", "devices": {"1234567890": {}}})
+        self.module._get_weather = Mock(return_value=self.WEATHER_SAMPLE)
+        self.module._get_forecast = Mock(side_effect=Exception("forecast down"))
+        self.module._get_devices = Mock(return_value={"1234567890": {}})
+        self.session.start_module(self.module)
+        self.module._Openweathermap__owm_uuid = "1234567890"
+        self.module._Openweathermap__forecast = [{"kept": True}]
+
+        self.module._weather_task()
+
+        self.session.assert_event_called("openweathermap.weather.update")
+        self.assertEqual(self.module._Openweathermap__forecast, [{"kept": True}])
+
+    def test_weather_task_unknown_condition_code(self):
+        self.init(False)
+        self.module._get_config = Mock(return_value={"apikey": "apikey", "devices": {"1234567890": {}}})
+        weather_sample = copy.deepcopy(self.WEATHER_SAMPLE)
+        weather_sample["weather"][0]["id"] = 9999
+        weather_sample["weather"][0]["description"] = "mystery fog"
+        self.module._get_weather = Mock(return_value=weather_sample)
+        self.module._get_forecast = Mock(return_value=self.FORECAST_SAMPLE["list"])
+        self.module._get_devices = Mock(return_value={"1234567890": {}})
+        self.session.start_module(self.module)
+        self.module._Openweathermap__owm_uuid = "1234567890"
+
+        self.module._weather_task()
+        params = self.session.get_last_event_params("openweathermap.weather.update")
+
+        self.assertEqual(params["condition"], "mystery fog")
+        self.assertEqual(params["code"], 9999)
+
+    def test_wind_direction_compass(self):
+        self.assertEqual(Openweathermap._wind_direction(0), "N")
+        self.assertEqual(Openweathermap._wind_direction(20), "NNE")
+        self.assertEqual(Openweathermap._wind_direction(45), "NE")
+        self.assertEqual(Openweathermap._wind_direction(360), "N")
+
     def test_get_weather(self):
         self.init()
         self.module._Openweathermap__owm_uuid = "1234567890"
-        self.module._get_devices = Mock(
-            return_value={"1234567890": {"weather": "data"}}
-        )
+        self.module._get_devices = Mock(return_value={"1234567890": {"weather": "data"}})
 
         data = self.module.get_weather()
 
@@ -872,7 +874,7 @@ class TestWeatherToIdentifiedMessageFormatter(unittest.TestCase):
     def setUp(self):
         logging.basicConfig(
             level=logging.FATAL,
-            format=u"%(asctime)s %(name)s:%(lineno)d %(levelname)s : %(message)s",
+            format="%(asctime)s %(name)s:%(lineno)d %(levelname)s : %(message)s",
         )
         self.session = session.TestSession(self)
 
@@ -917,7 +919,7 @@ class TestsOpenweathermapWeatherUpdateEvent(unittest.TestCase):
     def setUp(self):
         logging.basicConfig(
             level=logging.FATAL,
-            format=u"%(asctime)s %(name)s:%(lineno)d %(levelname)s : %(message)s",
+            format="%(asctime)s %(name)s:%(lineno)d %(levelname)s : %(message)s",
         )
         self.session = session.TestSession(self)
         self.event = self.session.setup_event(OpenweathermapWeatherUpdateEvent)

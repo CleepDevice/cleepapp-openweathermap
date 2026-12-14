@@ -4,6 +4,10 @@ This application connects to OpenWeatherMap online service to retrieve current w
 
 Data is refreshed automatically every 15 minutes.
 
+Requires Cleep ≥ 0.2.1. Forecast charts need the **charts** app (nvd3 stack).
+
+Uses OpenWeatherMap **free** Current Weather + 5‑day / 3‑hour Forecast APIs (`/data/2.5/weather` and `/data/2.5/forecast`). One Call API is not used (separate subscription / daily paid allowance).
+
 It adds a new widget on your device dashboard:
 
 ![Dashboard widget](https://raw.githubusercontent.com/CleepDevice/cleepapp-openweathermap/master/resources/dashboard.jpg)

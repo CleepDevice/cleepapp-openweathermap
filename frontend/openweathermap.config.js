@@ -16,13 +16,14 @@ function(toast, openweathermapService, cleepService) {
          */
         self.setApikey = function() {
             openweathermapService.setApikey(self.apikey)
-                .then(function(resp) {
+                .then(function() {
                     return cleepService.reloadModuleConfig('openweathermap');
                 })
                 .then(function(config) {
                     self.apikey = config.apikey;
                     toast.success('Configuration saved.');
                 });
+            // RPC layer already toasts command errors — no catch toast.
         };
 
         /**
@@ -45,4 +46,3 @@ function(toast, openweathermapService, cleepService) {
         controllerAs: '$ctrl',
     };
 }]);
-

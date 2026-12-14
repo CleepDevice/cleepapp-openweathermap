@@ -5,7 +5,7 @@
                 <cl-icon class="icon-md" ng-class="$ctrl.getIconClass()"></cl-icon>
             </div>
             <div>
-                <span class="md-display-1">{{ device.celsius | hrTemperature:'celsius' }}</span>
+                <span class="md-display-1">{{ $ctrl.device.celsius | hrTemperature:'celsius' }}</span>
             </div>
         </widget-content>
         <widget-footer layout="row" layout-align="space-between center">
@@ -13,7 +13,7 @@
                 <cl-icon cl-icon="clock" cl-tooltip="Last update"></cl-icon>
                 <span>{{ $ctrl.device.lastupdate | hrDatetime:true }}</span>
             </div>
-            <md-button class="md-raised" ng-click="$ctrl.openDialog()">
+            <md-button class="md-raised" ng-if="$ctrl.hasCharts" ng-click="$ctrl.openDialog()">
                 <cl-icon cl-icon="chart-areaspline"></cl-icon>
             </md-button>
         </widget-footer>

@@ -24,7 +24,7 @@
                 </div>
                 <div flex="75" layout="column" layout-padding>
                     <div style="text-align:center;">
-                        <span class="md-headline">{{$ctrl.device.condition}} {{$ctrl.device.celsius}}°C</span>
+                        <span class="md-headline">{{$ctrl.device.condition}} {{$ctrl.device.celsius | hrTemperature:'celsius'}}</span>
                     </div>
                     <div layout="row" layout-align="space-around stretch">
                         <div>

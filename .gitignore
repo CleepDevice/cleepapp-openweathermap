@@ -1,10 +1,13 @@
-# docs
-docs/_build
-docs/source
+**/__pycache__/
+**/*.pyc
+**/.coverage
+**/.coveralls.yml
 docs/*.zip
 docs/*.txt
-**/*.pyc
+docs/*.xml
+docs/source
+docs/_build
+.vscode
+.venv/
+.pytest_cache/
 **/*.swp
-**/.coverage
-**/__pycache__
-

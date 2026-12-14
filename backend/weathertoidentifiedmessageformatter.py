@@ -45,13 +45,14 @@ class WeatherToIdentifiedMessageFormatter(ProfileFormatter):
         602: ":snowy:",
         611: ":snowy:",
         612: ":snowy:",
+        613: ":rainy:",
         615: ":rainy:",
         616: ":rainy:",
         620: ":rainy:",
         621: ":rainy:",
         622: ":rainy:",
         701: ":rainy:",
-        711: ":fogggy:",
+        711: ":foggy:",
         721: ":foggy:",
         731: ":cloudy:",
         741: ":foggy:",
@@ -93,9 +94,7 @@ class WeatherToIdentifiedMessageFormatter(ProfileFormatter):
         Args:
             params (dict): formatter parameters
         """
-        ProfileFormatter.__init__(
-            self, params, "openweathermap.weather.update", IdentifiedMessageProfile()
-        )
+        ProfileFormatter.__init__(self, params, "openweathermap.weather.update", IdentifiedMessageProfile())
 
     def _fill_profile(self, event_params, profile):
         """
